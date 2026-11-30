@@ -258,6 +258,9 @@ def index():
 @app.route("/veiculos/novo", methods=["GET", "POST"])
 def novo_veiculo():
 
+    if not perfis_sessao().intersection({"Vendedor", "Administrador", "Superuser"}):
+        abort(403)
+
     conexao = conectar()
     cursor = conexao.cursor()
 
@@ -456,6 +459,9 @@ def visualizar_veiculo(id_veiculo):
     methods=["GET", "POST"]
 )
 def editar_veiculo(id_veiculo):
+
+    if not perfis_sessao().intersection({"Vendedor", "Administrador", "Superuser"}):
+        abort(403)
 
     conexao = conectar()
     cursor = conexao.cursor()
@@ -667,6 +673,9 @@ def editar_veiculo(id_veiculo):
     methods=["POST"]
 )
 def excluir_veiculo(id_veiculo):
+
+    if not perfis_sessao().intersection({"Administrador", "Superuser"}):
+        abort(403)
 
     conexao = conectar()
     cursor = conexao.cursor()
@@ -2630,9 +2639,13 @@ def concluir_compra(id_solicitacao):
 
 from auth import criar_auth_blueprint
 from usuarios import criar_usuarios_blueprint
+from cliente_portal import criar_cliente_blueprint
+from superuser_clientes import criar_superuser_clientes_blueprint
 
 app.register_blueprint(criar_auth_blueprint(conectar))
 app.register_blueprint(criar_usuarios_blueprint(conectar))
+app.register_blueprint(criar_cliente_blueprint(conectar))
+app.register_blueprint(criar_superuser_clientes_blueprint(conectar))
 
 from experiencias import criar_experiencias_blueprint
 app.register_blueprint(criar_experiencias_blueprint(conectar))

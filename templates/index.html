@@ -178,8 +178,18 @@ Veículos - Totti Concessionaria
 }
 .btn-visualizar { background:#eef2f7; color:#1f2937; border:1px solid #d7dde5; }
 .btn-comprar { background:#16a34a; color:white; }
-.btn-teste { background:#2563eb; color:white; }
 .btn-editar { background:#f59e0b; color:white; }
+.btn-excluir {
+    background:#dc2626;
+    color:white;
+    border:0;
+    border-radius:8px;
+    padding:10px 13px;
+    font-weight:700;
+    cursor:pointer;
+    font-family:inherit;
+}
+.btn-excluir:hover { background:#b91c1c; }
 .indisponivel {
     width:100%; text-align:center; background:#f3f4f6; color:#9ca3af;
     padding:10px; border-radius:7px; font-size:12px; font-weight:bold;
@@ -206,11 +216,17 @@ Veículos - Totti Concessionaria
 {% endblock %}
 
 {% block content %}
+{% set _perfis = session.get("usuario_perfis") or [] %}
+{% if _perfis is string %}{% set _perfis = [_perfis] %}{% endif %}
+{% if not _perfis and session.get("usuario_perfil") %}
+    {% set _perfis = [session.get("usuario_perfil")] %}
+{% endif %}
+
 <div class="container">
 
     <div class="pagina-topo">
         <div class="pagina-titulo">
-            {% if session.get("usuario_perfil") == "Cliente" %}
+            {% if "Cliente" in _perfis and not ("Vendedor" in _perfis or "Administrador" in _perfis or "Superuser" in _perfis) %}
             <h2>Encontre seu próximo carro</h2>
             <p>Confira os veículos disponíveis na Totti Concessionaria.</p>
             {% else %}
@@ -219,7 +235,7 @@ Veículos - Totti Concessionaria
             {% endif %}
         </div>
 
-        {% if session.get("usuario_perfil") in ["Superuser", "Administrador"] %}
+        {% if "Vendedor" in _perfis or "Administrador" in _perfis or "Superuser" in _perfis %}
         <a href="/veiculos/novo" class="btn-novo">+ Cadastrar Veículo</a>
         {% endif %}
     </div>
@@ -346,17 +362,26 @@ Veículos - Totti Concessionaria
                 <div class="acoes-card">
                     <a href="/veiculos/{{ veiculo[0] }}" class="btn-visualizar">Visualizar</a>
 
-                    {% if session.get("usuario_perfil") == "Cliente" %}
+                    {% if "Cliente" in _perfis and not ("Vendedor" in _perfis or "Administrador" in _perfis or "Superuser" in _perfis) %}
                         {% if veiculo[10] == "Disponível" and veiculo[9] is not none %}
                         <a href="/comprar/{{ veiculo[0] }}" class="btn-comprar">Comprar</a>
-                        <a href="/testar/{{ veiculo[0] }}" class="btn-teste">Teste Estendido</a>
                         {% else %}
                         <div class="indisponivel">Indisponível para compra</div>
                         {% endif %}
                     {% endif %}
 
-                    {% if session.get("usuario_perfil") in ["Superuser", "Administrador"] %}
+                    {% if "Vendedor" in _perfis or "Administrador" in _perfis or "Superuser" in _perfis %}
                     <a href="/veiculos/{{ veiculo[0] }}/editar" class="btn-editar">Editar</a>
+                    {% endif %}
+
+                    {% if "Administrador" in _perfis or "Superuser" in _perfis %}
+                    <form
+                        method="post"
+                        action="/veiculos/{{ veiculo[0] }}/excluir"
+                        style="display:inline"
+                        onsubmit="return confirm('Tem certeza que deseja excluir este veículo? Esta ação não poderá ser desfeita.');">
+                        <button type="submit" class="btn-excluir">Excluir</button>
+                    </form>
                     {% endif %}
                 </div>
             </div>
