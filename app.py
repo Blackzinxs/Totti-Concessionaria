@@ -2637,6 +2637,9 @@ app.register_blueprint(criar_usuarios_blueprint(conectar))
 from experiencias import criar_experiencias_blueprint
 app.register_blueprint(criar_experiencias_blueprint(conectar))
 
+from alugueis import criar_alugueis_blueprint
+app.register_blueprint(criar_alugueis_blueprint(conectar))
+
 
 @app.before_request
 def verificar_acesso():
@@ -2671,6 +2674,8 @@ def verificar_acesso():
             "detalhe_minha_compra", "cancelar_minha_compra",
             "experiencias.solicitar_teste", "experiencias.meus_testes",
             "experiencias.aceitar_diaria", "experiencias.leiloes", "experiencias.dar_lance",
+            "alugueis.catalogo", "alugueis.solicitar", "alugueis.meus_alugueis",
+            "alugueis.detalhe_cliente", "alugueis.cancelar_cliente",
             "cliente_portal.minha_conta", "cliente_portal.minhas_compras",
             "cliente_portal.comprar_veiculo", "cliente_portal.compra_sucesso"
         }

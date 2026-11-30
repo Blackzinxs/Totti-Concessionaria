@@ -6,7 +6,7 @@
 <div class="card">
 <h3>Cliente</h3><p><strong>{{ pedido[24] }}</strong> · {{ pedido[25] or '-' }}</p><p>Telefone: {{ pedido[26] or '-' }} · E-mail: {{ pedido[27] or '-' }}</p><p>Endereço: {{ pedido[28] or '-' }}</p>
 <h3>Veículo e proposta</h3><p>{{ pedido[17] }} {{ pedido[18] }} · {{ pedido[19] }} · {{ pedido[20] }}</p>
-<p>Preço anunciado: R$ {{ pedido[7] }} · Proposta: <strong>R$ {{ pedido[9] }}</strong></p><p>Pagamento: {{ pedido[5] }}{% if pedido[10] %} · Entrada {{ pedido[10] }}{% endif %}{% if pedido[11] %} · {{ pedido[11] }} parcelas{% endif %}</p><p>Observações: {{ pedido[6] or '-' }}</p>
+<p>Preço anunciado: {% if pedido[7] is not none %}R$ {{ pedido[7] }}{% else %}-{% endif %} · Proposta: <strong>{% if pedido[9] is not none %}R$ {{ pedido[9] }}{% else %}Não informada{% endif %}</strong></p><p>Pagamento: {{ pedido[5] }}{% if pedido[10] %} · Entrada {{ pedido[10] }}{% endif %}{% if pedido[11] %} · {{ pedido[11] }} parcelas{% endif %}</p><p>Observações: {{ pedido[6] or '-' }}</p>
 </div>
 {% if pedido[8] not in ['Recusada','Cancelada','Concluída'] %}
 <div class="card"><h3>Atualizar atendimento</h3>
@@ -14,7 +14,7 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><select name="status" required><option>Em atendimento</option><option>Em análise</option><option>Informações solicitadas</option><option>Aprovada</option><option>Recusada</option><option>Cancelada</option></select><textarea name="resposta_administracao" placeholder="Mensagem/justificativa ao cliente" style="width:100%;margin:12px 0;min-height:90px"></textarea><button type="submit">Salvar status</button></form></div>
 {% endif %}
 {% if pedido[8] == 'Aprovada' and not pedido[13] %}
-<div class="card"><h3>Concluir venda</h3><form method="post" action="{{ url_for('concluir_compra', id_solicitacao=pedido[0]) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Vendedor</label><select name="id_vendedor" required>{% for v in vendedores %}<option value="{{ v[0] }}">{{ v[1] }}</option>{% endfor %}</select><label>Valor final</label><input name="valor_final" value="{{ pedido[9] }}" required><label>Forma de pagamento</label><select name="forma_pagamento" required><option>À vista</option><option>Financiamento</option><option>Consórcio</option><option>A combinar</option></select><button type="submit">Registrar venda</button></form></div>
+<div class="card"><h3>Concluir venda</h3><form method="post" action="{{ url_for('concluir_compra', id_solicitacao=pedido[0]) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Vendedor</label><select name="id_vendedor" required>{% for v in vendedores %}<option value="{{ v[0] }}">{{ v[1] }}</option>{% endfor %}</select><label>Valor final</label><input name="valor_final" value="{{ pedido[9] if pedido[9] is not none else '' }}" required><label>Forma de pagamento</label><select name="forma_pagamento" required><option>À vista</option><option>Financiamento</option><option>Consórcio</option><option>A combinar</option></select><button type="submit">Registrar venda</button></form></div>
 {% endif %}
 </div>
 {% endblock %}
