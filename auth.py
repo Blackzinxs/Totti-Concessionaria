@@ -99,6 +99,23 @@ def criar_auth_blueprint(conectar):
             usuario = cursor.fetchone()
 
 
+            perfis_usuario = []
+            if usuario:
+                cursor.execute("""
+                    SELECT perfil
+                    FROM usuarios_perfis
+                    WHERE id_usuario = %s
+                    ORDER BY CASE perfil
+                        WHEN 'Superuser' THEN 1
+                        WHEN 'Administrador' THEN 2
+                        WHEN 'Vendedor' THEN 3
+                        WHEN 'Cliente' THEN 4
+                        ELSE 5 END
+                """, (usuario[0],))
+                perfis_usuario = [linha[0] for linha in cursor.fetchall()]
+                if not perfis_usuario:
+                    perfis_usuario = [usuario[4]]
+
             cursor.close()
             conexao.close()
 
@@ -146,6 +163,10 @@ def criar_auth_blueprint(conectar):
                 session[
                     "usuario_perfil"
                 ] = usuario[4]
+
+                session[
+                    "usuario_perfis"
+                ] = perfis_usuario
 
                 session[
                     "id_cliente"

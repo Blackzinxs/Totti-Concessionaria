@@ -12,84 +12,61 @@ from werkzeug.security import generate_password_hash
 
 def criar_usuarios_blueprint(conectar):
 
-    usuarios_bp = Blueprint(
-        "usuarios",
-        __name__
-    )
-
-
-    # ========================================================
-    # FUNÇÃO AUXILIAR
-    # ========================================================
+    usuarios_bp = Blueprint("usuarios", __name__)
 
     def vazio_para_none(valor):
-
         if valor is None:
             return None
-
         valor = valor.strip()
+        return valor or None
 
-        if valor == "":
-            return None
-
-        return valor
-
-
-    # ========================================================
-    # LISTAGEM DE USUÁRIOS
-    # ========================================================
+    def prioridade(perfis):
+        for p in ("Superuser", "Administrador", "Vendedor", "Cliente"):
+            if p in perfis:
+                return p
+        return "Cliente"
 
     @usuarios_bp.route("/usuarios")
     def listar_usuarios():
-
         conexao = conectar()
         cursor = conexao.cursor()
-
         cursor.execute("""
             SELECT
                 u.id_usuario,
                 u.nome,
                 u.email,
-                u.perfil,
+                COALESCE(
+                    STRING_AGG(up.perfil, ' + ' ORDER BY
+                        CASE up.perfil
+                            WHEN 'Superuser' THEN 1
+                            WHEN 'Administrador' THEN 2
+                            WHEN 'Vendedor' THEN 3
+                            WHEN 'Cliente' THEN 4
+                            ELSE 5 END
+                    ),
+                    u.perfil
+                ) AS perfis,
                 u.ativo,
                 u.data_cadastro,
-
-                COALESCE(
-                    c.nome,
-                    c.razao_social
-                ) AS cliente
-
+                COALESCE(c.nome, c.razao_social) AS cliente
             FROM usuarios u
-
-            LEFT JOIN clientes c
-                ON u.id_cliente = c.id_cliente
-
+            LEFT JOIN usuarios_perfis up ON up.id_usuario = u.id_usuario
+            LEFT JOIN clientes c ON u.id_cliente = c.id_cliente
+            GROUP BY u.id_usuario, u.nome, u.email, u.perfil, u.ativo,
+                     u.data_cadastro, c.nome, c.razao_social
             ORDER BY
-                CASE
-                    WHEN u.perfil = 'Superuser' THEN 1
-                    WHEN u.perfil = 'Administrador' THEN 2
-                    WHEN u.perfil = 'Vendedor' THEN 3
-                    WHEN u.perfil = 'Cliente' THEN 4
-                    ELSE 5
-                END,
+                CASE u.perfil
+                    WHEN 'Superuser' THEN 1
+                    WHEN 'Administrador' THEN 2
+                    WHEN 'Vendedor' THEN 3
+                    WHEN 'Cliente' THEN 4
+                    ELSE 5 END,
                 u.nome
         """)
-
         usuarios = cursor.fetchall()
-
         cursor.close()
         conexao.close()
-
-        return render_template(
-            "usuarios.html",
-            usuarios=usuarios
-        )
-
-
-    # ========================================================
-    # NOVO USUÁRIO
-    # CRIA CLIENTE + USUÁRIO AUTOMATICAMENTE
-    # ========================================================
+        return render_template("usuarios.html", usuarios=usuarios)
 
     @usuarios_bp.route(
         "/usuarios/novo",
@@ -436,8 +413,9 @@ def criar_usuarios_blueprint(conectar):
         )
 
 
+
     # ========================================================
-    # EDITAR USUÁRIO
+    # EDITAR USUÁRIO / PERFIS MÚLTIPLOS
     # ========================================================
 
     @usuarios_bp.route(
@@ -445,230 +423,92 @@ def criar_usuarios_blueprint(conectar):
         methods=["GET", "POST"]
     )
     def editar_usuario(id_usuario):
-
         conexao = conectar()
         cursor = conexao.cursor()
 
-
         cursor.execute("""
-            SELECT
-                id_usuario,
-                nome,
-                email,
-                perfil,
-                ativo,
-                id_cliente
-
+            SELECT id_usuario, nome, email, perfil, ativo, id_cliente
             FROM usuarios
-
             WHERE id_usuario = %s
         """, (id_usuario,))
-
         usuario_atual = cursor.fetchone()
-
-
         if not usuario_atual:
+            cursor.close(); conexao.close()
+            return "Usuário não encontrado.", 404
 
-            cursor.close()
-            conexao.close()
-
-            return (
-                "Usuário não encontrado.",
-                404
-            )
-
+        cursor.execute("""
+            SELECT perfil
+            FROM usuarios_perfis
+            WHERE id_usuario = %s
+        """, (id_usuario,))
+        perfis_atuais = {x[0] for x in cursor.fetchall()} or {usuario_atual[3]}
 
         if request.method == "POST":
+            nome = request.form.get("nome", "").strip()
+            email = request.form.get("email", "").strip().lower()
+            senha = request.form.get("senha", "")
+            ativo = request.form.get("ativo") == "on"
 
-            nome = request.form.get(
-                "nome",
-                ""
-            ).strip()
-
-            email = request.form.get(
-                "email",
-                ""
-            ).strip().lower()
-
-            senha = request.form.get(
-                "senha",
-                ""
-            )
-
-            ativo = (
-                request.form.get("ativo")
-                == "on"
-            )
-
-
-            # =================================================
-            # SUPERUSER PROTEGIDO
-            # =================================================
-
-            if usuario_atual[3] == "Superuser":
-
-                perfil = "Superuser"
+            if "Superuser" in perfis_atuais or usuario_atual[3] == "Superuser":
+                perfis = {"Superuser"}
                 ativo = True
-                id_cliente = usuario_atual[5]
-
-
             else:
+                perfis = set(request.form.getlist("perfis"))
+                permitidos = {"Administrador", "Vendedor", "Cliente"}
+                perfis &= permitidos
+                if not perfis:
+                    cursor.close(); conexao.close()
+                    return "Selecione pelo menos um perfil.<br><br><a href='/usuarios'>Voltar</a>", 400
+                if "Cliente" in perfis and len(perfis) > 1:
+                    cursor.close(); conexao.close()
+                    return "O perfil Cliente é exclusivo e não pode ser combinado com perfis internos.<br><br><a href='/usuarios'>Voltar</a>", 400
 
-                perfil = request.form.get(
-                    "perfil",
-                    usuario_atual[3]
-                )
-
-
-                if perfil not in [
-                    "Administrador",
-                    "Vendedor",
-                    "Cliente"
-                ]:
-
-                    cursor.close()
-                    conexao.close()
-
-                    return """
-                    Perfil inválido.
-                    <br><br>
-                    <a href="/usuarios">
-                        Voltar
-                    </a>
-                    """
-
-
-                id_cliente = usuario_atual[5]
-
+            perfil_primario = prioridade(perfis)
+            id_cliente = usuario_atual[5]
 
             try:
-
-                # =============================================
-                # ATUALIZA COM NOVA SENHA
-                # =============================================
-
                 if senha:
-
-                    senha_hash = (
-                        generate_password_hash(
-                            senha
-                        )
-                    )
-
+                    senha_hash = generate_password_hash(senha)
                     cursor.execute("""
                         UPDATE usuarios
-
-                        SET
-                            nome = %s,
-                            email = %s,
-                            perfil = %s,
-                            ativo = %s,
-                            senha = %s
-
-                        WHERE id_usuario = %s
-                    """, (
-                        nome,
-                        email,
-                        perfil,
-                        ativo,
-                        senha_hash,
-                        id_usuario
-                    ))
-
-
-                # =============================================
-                # MANTÉM SENHA ATUAL
-                # =============================================
-
+                        SET nome=%s, email=%s, perfil=%s, ativo=%s, senha=%s
+                        WHERE id_usuario=%s
+                    """, (nome,email,perfil_primario,ativo,senha_hash,id_usuario))
                 else:
-
                     cursor.execute("""
                         UPDATE usuarios
+                        SET nome=%s, email=%s, perfil=%s, ativo=%s
+                        WHERE id_usuario=%s
+                    """, (nome,email,perfil_primario,ativo,id_usuario))
 
-                        SET
-                            nome = %s,
-                            email = %s,
-                            perfil = %s,
-                            ativo = %s
-
-                        WHERE id_usuario = %s
-                    """, (
-                        nome,
-                        email,
-                        perfil,
-                        ativo,
-                        id_usuario
-                    ))
-
-
+                cursor.execute("DELETE FROM usuarios_perfis WHERE id_usuario=%s", (id_usuario,))
+                for perfil in sorted(perfis):
+                    cursor.execute("""
+                        INSERT INTO usuarios_perfis (id_usuario, perfil)
+                        VALUES (%s,%s)
+                        ON CONFLICT DO NOTHING
+                    """, (id_usuario, perfil))
                 conexao.commit()
-
-
             except Exception:
+                conexao.rollback(); cursor.close(); conexao.close()
+                return "Não foi possível atualizar o usuário. Verifique se o e-mail já está sendo utilizado.<br><br><a href='/usuarios'>Voltar</a>", 400
 
-                conexao.rollback()
+            if id_usuario == session.get("usuario_id"):
+                session["usuario_nome"] = nome
+                session["usuario_email"] = email
+                session["usuario_perfil"] = perfil_primario
+                session["usuario_perfis"] = sorted(perfis)
+                session["id_cliente"] = id_cliente
 
-                cursor.close()
-                conexao.close()
+            cursor.close(); conexao.close()
+            return redirect(url_for("usuarios.listar_usuarios"))
 
-                return """
-                Não foi possível atualizar
-                o usuário.
-                <br><br>
-                Verifique se o e-mail já
-                está sendo utilizado.
-                <br><br>
-                <a href="/usuarios">
-                    Voltar
-                </a>
-                """
-
-
-            cursor.close()
-            conexao.close()
-
-
-            # =================================================
-            # ATUALIZAR PRÓPRIA SESSÃO
-            # =================================================
-
-            if id_usuario == session.get(
-                "usuario_id"
-            ):
-
-                session[
-                    "usuario_nome"
-                ] = nome
-
-                session[
-                    "usuario_email"
-                ] = email
-
-                session[
-                    "usuario_perfil"
-                ] = perfil
-
-                session[
-                    "id_cliente"
-                ] = id_cliente
-
-
-            return redirect(
-                url_for(
-                    "usuarios.listar_usuarios"
-                )
-            )
-
-
-        cursor.close()
-        conexao.close()
-
-
+        cursor.close(); conexao.close()
         return render_template(
             "editar_usuario.html",
-            usuario=usuario_atual
+            usuario=usuario_atual,
+            perfis_atuais=perfis_atuais
         )
-
 
     # ========================================================
     # EXCLUIR USUÁRIO
@@ -679,80 +519,20 @@ def criar_usuarios_blueprint(conectar):
         methods=["POST"]
     )
     def excluir_usuario(id_usuario):
+        if id_usuario == session.get("usuario_id"):
+            return "Você não pode excluir o usuário atualmente conectado.<br><br><a href='/usuarios'>Voltar</a>"
 
-        if id_usuario == session.get(
-            "usuario_id"
-        ):
-
-            return """
-            Você não pode excluir o usuário
-            atualmente conectado.
-            <br><br>
-            <a href="/usuarios">
-                Voltar
-            </a>
-            """
-
-
-        conexao = conectar()
-        cursor = conexao.cursor()
-
-
-        cursor.execute("""
-            SELECT
-                perfil,
-                id_cliente
-
-            FROM usuarios
-
-            WHERE id_usuario = %s
-        """, (id_usuario,))
-
+        conexao = conectar(); cursor = conexao.cursor()
+        cursor.execute("SELECT perfil, id_cliente FROM usuarios WHERE id_usuario=%s", (id_usuario,))
         resultado = cursor.fetchone()
-
-
         if not resultado:
-
-            cursor.close()
-            conexao.close()
-
-            return (
-                "Usuário não encontrado.",
-                404
-            )
-
-
-        if resultado[0] == "Superuser":
-
-            cursor.close()
-            conexao.close()
-
-            return """
-            O Superuser não pode ser excluído.
-            <br><br>
-            <a href="/usuarios">
-                Voltar
-            </a>
-            """
-
-
-        cursor.execute("""
-            DELETE FROM usuarios
-            WHERE id_usuario = %s
-        """, (id_usuario,))
-
-
-        conexao.commit()
-
-        cursor.close()
-        conexao.close()
-
-
-        return redirect(
-            url_for(
-                "usuarios.listar_usuarios"
-            )
-        )
-
+            cursor.close(); conexao.close(); return "Usuário não encontrado.", 404
+        cursor.execute("SELECT 1 FROM usuarios_perfis WHERE id_usuario=%s AND perfil='Superuser'", (id_usuario,))
+        if resultado[0] == "Superuser" or cursor.fetchone():
+            cursor.close(); conexao.close()
+            return "O Superuser não pode ser excluído.<br><br><a href='/usuarios'>Voltar</a>"
+        cursor.execute("DELETE FROM usuarios WHERE id_usuario=%s", (id_usuario,))
+        conexao.commit(); cursor.close(); conexao.close()
+        return redirect(url_for("usuarios.listar_usuarios"))
 
     return usuarios_bp

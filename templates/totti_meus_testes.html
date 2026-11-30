@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Meus Testes - Totti Concessionaria{% endblock %}
+{% block styles %}
+<style>
+.page-head{display:flex;justify-content:space-between;gap:15px;align-items:center;flex-wrap:wrap;margin-bottom:22px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.item{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:20px;box-shadow:0 4px 14px rgba(15,23,42,.05)}.item h3{margin:5px 0}.muted{color:#6b7280}.status{display:inline-block;padding:6px 10px;border-radius:999px;background:#eef2f7;color:#334155;font-size:11px;font-weight:800}.info{margin-top:15px;display:grid;grid-template-columns:1fr 1fr;gap:10px}.info div{background:#f8fafc;border-radius:9px;padding:10px}.info small{display:block;color:#94a3b8;font-weight:700;margin-bottom:3px}.taxa{margin-top:14px;padding:12px;border-radius:9px;background:#f8fafc}.responsavel{margin-top:12px;padding:10px;border-radius:9px;background:#eff6ff;color:#1e3a8a}.btn{display:inline-block;text-decoration:none;background:#111827;color:#fff;padding:10px 14px;border-radius:8px;font-weight:800}@media(max-width:950px){.grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:620px){.grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="container">
+<div class="page-head"><div><h2 style="margin:0">Meus Testes Estendidos</h2><p class="muted">Acompanhe suas solicitações, datas, responsável, retirada e devolução.</p></div><a class="btn" href="/">Escolher veículo</a></div>
+<div class="grid">
+{% for t in linhas %}
+<div class="item">
+  <span class="status">{{ t[6] }}</span>
+  <h3>{{ t[1] }} {{ t[2] }}</h3>
+  <div class="muted">Placa {{ t[11] or '-' }}</div>
+  <div class="info">
+    <div><small>Início</small>{% if t[3] %}{{ t[3].strftime('%d/%m/%Y') }}{% else %}-{% endif %}</div>
+    <div><small>Término</small>{% if t[4] %}{{ t[4].strftime('%d/%m/%Y') }}{% else %}-{% endif %}</div>
+    <div><small>Período</small>{{ t[5] }} dia(s)</div>
+    <div><small>Diária</small>{% if t[7] %}R$ {{ "{:,.2f}".format(t[7]).replace(",","X").replace(".",",").replace("X",".") }}{% else %}-{% endif %}</div>
+    <div><small>Saída</small>{{ t[12] or '-' }}</div>
+    <div><small>Devolução</small>{{ t[13] or '-' }}</div>
+  </div>
+  <div class="responsavel"><strong>Responsável Totti:</strong><br>{% if t[14] %}{{ t[14] }} · {{ t[15] }}{% else %}Aguardando atribuição{% endif %}</div>
+  {% if t[6] == 'Encerrado' %}
+    <div class="taxa"><strong>Resultado:</strong><br>{% if t[9] %}Taxa dispensada pela compra do veículo.{% else %}Taxa final: R$ {{ "{:,.2f}".format(t[8] or 0).replace(",","X").replace(".",",").replace("X",".") }}{% endif %}</div>
+  {% endif %}
+  {% if t[10] %}<div class="taxa"><strong>Danos/observações de retorno:</strong><br>{{ t[10] }}</div>{% endif %}
+</div>
+{% else %}
+<div class="item" style="grid-column:1/-1;text-align:center"><h3>Nenhum teste solicitado</h3><p class="muted">Escolha um veículo disponível e utilize a opção Teste Estendido.</p></div>
+{% endfor %}
+</div></div>
+{% endblock %}

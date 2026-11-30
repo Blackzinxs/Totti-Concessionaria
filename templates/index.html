@@ -178,6 +178,7 @@ Veículos - Totti Concessionaria
 }
 .btn-visualizar { background:#eef2f7; color:#1f2937; border:1px solid #d7dde5; }
 .btn-comprar { background:#16a34a; color:white; }
+.btn-teste { background:#2563eb; color:white; }
 .btn-editar { background:#f59e0b; color:white; }
 .indisponivel {
     width:100%; text-align:center; background:#f3f4f6; color:#9ca3af;
@@ -348,6 +349,7 @@ Veículos - Totti Concessionaria
                     {% if session.get("usuario_perfil") == "Cliente" %}
                         {% if veiculo[10] == "Disponível" and veiculo[9] is not none %}
                         <a href="/comprar/{{ veiculo[0] }}" class="btn-comprar">Comprar</a>
+                        <a href="/testar/{{ veiculo[0] }}" class="btn-teste">Teste Estendido</a>
                         {% else %}
                         <div class="indisponivel">Indisponível para compra</div>
                         {% endif %}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Novo Leilão - Totti{% endblock %}
+
+{% block styles %}
+<style>
+.wrap{max-width:820px;margin:0 auto}
+.box{background:#fff;border:1px solid #e5e7eb;border-radius:15px;padding:26px;box-shadow:0 5px 18px rgba(15,23,42,.05)}
+.muted{color:#6b7280}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.campo{margin-bottom:14px}
+.campo label{display:block;font-size:12px;font-weight:800;color:#475569;margin-bottom:6px}
+.campo input,.campo select{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:8px;background:#fff}
+.btn{border:0;border-radius:8px;padding:12px 16px;font-weight:800;cursor:pointer;text-decoration:none;display:inline-block}
+.dark{background:#111827;color:#fff}.light{background:#eef2f7;color:#334155}
+.alerta{margin-bottom:18px;padding:13px 15px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-weight:700}
+.regra{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:13px;margin-bottom:18px;color:#475569;font-size:13px}
+@media(max-width:650px){.grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+  <div class="wrap">
+    <div class="box">
+      <h2 style="margin-top:0">Criar Leilão Mensal</h2>
+      <p class="muted">Selecione o veículo, o período e as regras de lance.</p>
+
+      {% if request.args.get('erro') %}
+        <div class="alerta">{{ request.args.get('erro') }}</div>
+      {% endif %}
+
+      <div class="regra">
+        A Totti mantém um leilão válido por mês de referência. Se um leilão for cancelado,
+        outro poderá ser criado para o mesmo mês.
+      </div>
+
+      {% if not veiculos %}
+        <div class="alerta">
+          Não há veículos com status “Disponível” para criar um novo leilão.
+        </div>
+      {% endif %}
+
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <div class="campo">
+          <label>Veículo</label>
+          <select name="id_veiculo" required {% if not veiculos %}disabled{% endif %}>
+            <option value="">Selecione...</option>
+            {% for v in veiculos %}
+              <option value="{{ v[0] }}">
+                {{ v[2] }} {{ v[3] }} · {{ v[4] }} · {{ v[1] }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="grid">
+          <div class="campo">
+            <label>Início do leilão</label>
+            <input type="datetime-local" name="inicio_em" required>
+          </div>
+
+          <div class="campo">
+            <label>Encerramento</label>
+            <input type="datetime-local" name="fim_em" required>
+          </div>
+
+          <div class="campo">
+            <label>Lance inicial (R$)</label>
+            <input type="number" step="0.01" min="0.01" name="lance_inicial" required>
+          </div>
+
+          <div class="campo">
+            <label>Incremento mínimo (R$)</label>
+            <input type="number" step="0.01" min="0.01" name="incremento" value="500.00" required>
+          </div>
+        </div>
+
+        <button class="btn dark" {% if not veiculos %}disabled{% endif %}>Criar leilão</button>
+        <a class="btn light" href="{{ url_for('experiencias.leiloes') }}">Cancelar</a>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

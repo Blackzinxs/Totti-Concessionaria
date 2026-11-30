@@ -2147,6 +2147,19 @@ STATUS_COMPRA = ("Pendente", "Em atendimento", "Em análise", "Informações sol
 FORMAS_COMPRA = ("À vista", "Financiamento", "Consórcio", "A combinar")
 
 
+def perfis_sessao():
+    perfis = session.get("usuario_perfis") or []
+    if isinstance(perfis, str):
+        perfis = [perfis]
+    if not perfis and session.get("usuario_perfil"):
+        perfis = [session.get("usuario_perfil")]
+    return set(perfis)
+
+
+def possui_perfil(*perfis):
+    return bool(perfis_sessao().intersection(perfis))
+
+
 def token_compra():
     token = session.get("csrf_compra")
     if not token:
@@ -2168,7 +2181,11 @@ def numero_protocolo(id_solicitacao):
 
 @app.context_processor
 def helpers_compra():
-    return {"numero_protocolo": numero_protocolo}
+    return {
+        "numero_protocolo": numero_protocolo,
+        "perfis_sessao": perfis_sessao,
+        "possui_perfil": possui_perfil,
+    }
 
 
 def decimal_formulario(valor, *, obrigatorio=False):
@@ -2190,10 +2207,36 @@ def decimal_formulario(valor, *, obrigatorio=False):
     return numero
 
 
+def escolher_responsavel_compra(cursor):
+    cursor.execute("""
+        SELECT
+            u.id_usuario,
+            u.nome,
+            COUNT(DISTINCT s.id_solicitacao) AS carga,
+            MIN(CASE up.perfil
+                WHEN 'Vendedor' THEN 1
+                WHEN 'Administrador' THEN 2
+                ELSE 3 END) AS prioridade
+        FROM usuarios u
+        JOIN usuarios_perfis up
+          ON up.id_usuario = u.id_usuario
+         AND up.perfil IN ('Vendedor','Administrador','Superuser')
+        LEFT JOIN solicitacoes_compra s
+          ON s.id_responsavel = u.id_usuario
+         AND s.status IN ('Pendente','Em atendimento','Em análise','Informações solicitadas','Aprovada')
+        WHERE u.ativo = TRUE
+        GROUP BY u.id_usuario, u.nome
+        ORDER BY carga ASC, prioridade ASC, u.id_usuario ASC
+        LIMIT 1
+    """)
+    return cursor.fetchone()
+
+
 @app.route("/comprar/<int:id_veiculo>", methods=["GET", "POST"])
 def comprar_veiculo(id_veiculo):
-    if session.get("usuario_perfil") != "Cliente" or not session.get("id_cliente"):
+    if not possui_perfil("Cliente") or not session.get("id_cliente"):
         abort(403)
+
     conexao = conectar()
     try:
         with conexao.cursor() as cursor:
@@ -2210,11 +2253,25 @@ def comprar_veiculo(id_veiculo):
                 abort(404)
             if veiculo[6] != "Disponível" or veiculo[5] is None:
                 abort(409, description="Veículo indisponível para novas propostas.")
+
+            cursor.execute("""
+                SELECT id_cliente, tipo_pessoa, nome, cpf, razao_social,
+                       nome_fantasia, cnpj, telefone, email, endereco
+                FROM clientes WHERE id_cliente=%s
+            """, (session["id_cliente"],))
+            cliente = cursor.fetchone()
+            if not cliente:
+                abort(403, description="Cliente não localizado.")
+
             erro = None
             if request.method == "POST":
                 verificar_token_compra()
-                forma = request.form.get("forma_pagamento", "")
+                forma = request.form.get("forma_pagamento", "").strip()
                 obs = request.form.get("observacoes", "").strip()[:1500]
+                telefone = request.form.get("telefone", "").strip()[:20] or None
+                email_contato = request.form.get("email_contato", "").strip().lower()[:150] or None
+                endereco = request.form.get("endereco", "").strip()[:200] or None
+
                 try:
                     if forma not in FORMAS_COMPRA:
                         raise ValueError("Selecione a forma de pagamento.")
@@ -2226,17 +2283,22 @@ def comprar_veiculo(id_veiculo):
                         raise ValueError("A quantidade de parcelas deve ficar entre 1 e 120.")
                     if entrada is not None and entrada > valor:
                         raise ValueError("A entrada não pode ultrapassar a proposta.")
-                    # Sem valores de entrada/parcelamento para pagamentos sem parcelamento.
                     if forma == "À vista" and (entrada is not None or parcelas is not None):
                         raise ValueError("Para pagamento à vista, deixe entrada e parcelas vazios.")
+                    if not telefone:
+                        raise ValueError("Informe um telefone de contato.")
+                    if not email_contato:
+                        raise ValueError("Informe um e-mail de contato.")
                 except (ValueError, TypeError) as e:
                     erro = str(e)
+
                 if erro is None:
                     cursor.execute("SELECT status, preco_venda FROM veiculos WHERE id_veiculo=%s FOR UPDATE", (id_veiculo,))
                     atual = cursor.fetchone()
                     if not atual or atual[0] != "Disponível":
                         conexao.rollback()
                         abort(409, description="Este veículo não está mais disponível.")
+
                     cursor.execute("""
                         SELECT id_solicitacao FROM solicitacoes_compra
                         WHERE id_usuario=%s AND id_veiculo=%s
@@ -2247,62 +2309,122 @@ def comprar_veiculo(id_veiculo):
                     if repetido:
                         conexao.rollback()
                         return redirect(url_for("detalhe_minha_compra", id_solicitacao=repetido[0]))
+
+                    responsavel = escolher_responsavel_compra(cursor)
+                    if not responsavel:
+                        raise ValueError("Nenhum Vendedor, Administrador ou Superuser ativo está disponível para receber a solicitação.")
+
+                    cursor.execute("""
+                        UPDATE clientes
+                        SET telefone=%s, email=%s, endereco=%s
+                        WHERE id_cliente=%s
+                    """, (telefone, email_contato, endereco, session["id_cliente"]))
+
                     cursor.execute("""
                         INSERT INTO solicitacoes_compra
                         (id_usuario,id_cliente,id_veiculo,forma_pagamento,observacoes,
-                         preco_solicitado,valor_proposta,entrada_proposta,parcelas_proposta)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id_solicitacao
-                    """, (session["usuario_id"],session["id_cliente"],id_veiculo,forma,
-                           obs or None,atual[1],valor,entrada,parcelas))
+                         preco_solicitado,valor_proposta,entrada_proposta,parcelas_proposta,
+                         id_responsavel,responsavel_atribuido_em)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now())
+                        RETURNING id_solicitacao
+                    """, (
+                        session["usuario_id"], session["id_cliente"], id_veiculo, forma,
+                        obs or None, atual[1], valor, entrada, parcelas, responsavel[0]
+                    ))
                     numero = cursor.fetchone()[0]
                     conexao.commit()
                     return redirect(url_for("detalhe_minha_compra", id_solicitacao=numero))
-            return render_template("comprar.html", veiculo=veiculo, erro=erro, csrf_token=token_compra())
+
+            return render_template(
+                "comprar.html",
+                veiculo=veiculo,
+                cliente=cliente,
+                erro=erro,
+                csrf_token=token_compra()
+            )
+    except ValueError as e:
+        conexao.rollback()
+        return render_template(
+            "comprar.html",
+            veiculo=veiculo,
+            cliente=cliente,
+            erro=str(e),
+            csrf_token=token_compra()
+        ), 400
     finally:
         conexao.close()
 
 
 def buscar_proposta(cursor, id_solicitacao, *, bloquear=False):
     cursor.execute("""
-        SELECT s.id_solicitacao, s.id_usuario, s.id_cliente, s.id_veiculo,
-               s.criado_em, s.forma_pagamento, s.observacoes, s.preco_solicitado,
-               s.status, s.valor_proposta, s.entrada_proposta, s.parcelas_proposta,
-               s.resposta_administracao, s.id_venda, s.atualizado_em,
-               u.nome, u.email, ma.nome, mo.nome, v.ano_modelo, v.placa, v.status
+        SELECT
+            s.id_solicitacao,             -- 0
+            s.id_usuario,                 -- 1
+            s.id_cliente,                 -- 2
+            s.id_veiculo,                 -- 3
+            s.criado_em,                  -- 4
+            s.forma_pagamento,            -- 5
+            s.observacoes,                -- 6
+            s.preco_solicitado,           -- 7
+            s.status,                     -- 8
+            s.valor_proposta,             -- 9
+            s.entrada_proposta,           -- 10
+            s.parcelas_proposta,          -- 11
+            s.resposta_administracao,     -- 12
+            s.id_venda,                   -- 13
+            s.atualizado_em,              -- 14
+            u.nome,                       -- 15
+            u.email,                      -- 16
+            ma.nome,                      -- 17
+            mo.nome,                      -- 18
+            v.ano_modelo,                 -- 19
+            v.placa,                      -- 20
+            v.status,                     -- 21
+            s.id_responsavel,             -- 22
+            r.nome,                       -- 23
+            COALESCE(c.nome,c.razao_social), -- 24
+            COALESCE(c.cpf,c.cnpj),       -- 25
+            c.telefone,                   -- 26
+            c.email,                      -- 27
+            c.endereco                    -- 28
         FROM solicitacoes_compra s
         JOIN usuarios u ON u.id_usuario=s.id_usuario
+        JOIN clientes c ON c.id_cliente=s.id_cliente
         JOIN veiculos v ON v.id_veiculo=s.id_veiculo
         JOIN modelos mo ON mo.id_modelo=v.id_modelo
         JOIN marcas ma ON ma.id_marca=mo.id_marca
+        LEFT JOIN usuarios r ON r.id_usuario=s.id_responsavel
         WHERE s.id_solicitacao=%s
     """ + (" FOR UPDATE OF s" if bloquear else ""), (id_solicitacao,))
     return cursor.fetchone()
 
 
-@app.route("/minhas-compras")
-def minhas_compras():
-    if session.get("usuario_perfil") != "Cliente":
+@app.route("/minhas-solicitacoes-compra")
+def minhas_solicitacoes_compra():
+    if not possui_perfil("Cliente"):
         abort(403)
     conexao = conectar()
     try:
         with conexao.cursor() as cursor:
             cursor.execute("""
                 SELECT s.id_solicitacao, s.criado_em, ma.nome, mo.nome, v.ano_modelo,
-                       s.valor_proposta, s.status, s.atualizado_em
-                FROM solicitacoes_compra s JOIN veiculos v ON v.id_veiculo=s.id_veiculo
+                       s.valor_proposta, s.status, s.atualizado_em, r.nome
+                FROM solicitacoes_compra s
+                JOIN veiculos v ON v.id_veiculo=s.id_veiculo
                 JOIN modelos mo ON mo.id_modelo=v.id_modelo
                 JOIN marcas ma ON ma.id_marca=mo.id_marca
+                LEFT JOIN usuarios r ON r.id_usuario=s.id_responsavel
                 WHERE s.id_usuario=%s ORDER BY s.criado_em DESC
             """, (session["usuario_id"],))
             pedidos = cursor.fetchall()
-        return render_template("minhas_compras.html", pedidos=pedidos)
+        return render_template("minhas_solicitacoes_compra.html", pedidos=pedidos)
     finally:
         conexao.close()
 
 
-@app.route("/minhas-compras/<int:id_solicitacao>")
+@app.route("/minhas-solicitacoes-compra/<int:id_solicitacao>")
 def detalhe_minha_compra(id_solicitacao):
-    if session.get("usuario_perfil") != "Cliente":
+    if not possui_perfil("Cliente"):
         abort(403)
     conexao = conectar()
     try:
@@ -2315,9 +2437,9 @@ def detalhe_minha_compra(id_solicitacao):
         conexao.close()
 
 
-@app.route("/minhas-compras/<int:id_solicitacao>/cancelar", methods=["POST"])
+@app.route("/minhas-solicitacoes-compra/<int:id_solicitacao>/cancelar", methods=["POST"])
 def cancelar_minha_compra(id_solicitacao):
-    if session.get("usuario_perfil") != "Cliente":
+    if not possui_perfil("Cliente"):
         abort(403)
     verificar_token_compra()
     conexao = conectar()
@@ -2338,23 +2460,37 @@ def cancelar_minha_compra(id_solicitacao):
     return redirect(url_for("detalhe_minha_compra", id_solicitacao=id_solicitacao))
 
 
+def pode_atender_pedido(pedido):
+    if possui_perfil("Superuser", "Administrador"):
+        return True
+    if possui_perfil("Vendedor"):
+        return pedido[22] == session.get("usuario_id")
+    return False
+
+
 @app.route("/solicitacoes-compra")
 def listar_solicitacoes_compra():
-    if session.get("usuario_perfil") not in {"Superuser","Administrador","Vendedor"}:
+    if not possui_perfil("Superuser","Administrador","Vendedor"):
         abort(403)
     conexao = conectar()
     try:
         with conexao.cursor() as cursor:
-            cursor.execute("""
+            sql = """
                 SELECT s.id_solicitacao, s.criado_em, u.nome, ma.nome, mo.nome,
-                       s.valor_proposta, s.status, s.atualizado_em
+                       s.valor_proposta, s.status, s.atualizado_em, r.nome
                 FROM solicitacoes_compra s
                 JOIN usuarios u ON u.id_usuario=s.id_usuario
                 JOIN veiculos v ON v.id_veiculo=s.id_veiculo
                 JOIN modelos mo ON mo.id_modelo=v.id_modelo
                 JOIN marcas ma ON ma.id_marca=mo.id_marca
-                ORDER BY s.criado_em DESC, s.id_solicitacao DESC
-            """)
+                LEFT JOIN usuarios r ON r.id_usuario=s.id_responsavel
+            """
+            params=[]
+            if possui_perfil("Vendedor") and not possui_perfil("Administrador","Superuser"):
+                sql += " WHERE s.id_responsavel=%s "
+                params.append(session["usuario_id"])
+            sql += " ORDER BY s.criado_em DESC, s.id_solicitacao DESC "
+            cursor.execute(sql, params)
             pedidos = cursor.fetchall()
         return render_template("solicitacoes_compra.html", pedidos=pedidos)
     finally:
@@ -2363,57 +2499,60 @@ def listar_solicitacoes_compra():
 
 @app.route("/solicitacoes-compra/<int:id_solicitacao>")
 def detalhe_solicitacao_compra(id_solicitacao):
-    if session.get("usuario_perfil") not in {"Superuser","Administrador","Vendedor"}:
+    if not possui_perfil("Superuser","Administrador","Vendedor"):
         abort(403)
     conexao = conectar()
     try:
         with conexao.cursor() as cursor:
             pedido = buscar_proposta(cursor, id_solicitacao)
-            if not pedido:
+            if not pedido or not pode_atender_pedido(pedido):
                 abort(404)
             cursor.execute("SELECT id_vendedor, nome FROM vendedores ORDER BY nome")
             vendedores = cursor.fetchall()
-        return render_template("avaliar_compra.html", pedido=pedido, vendedores=vendedores,
-                               csrf_token=token_compra())
+        return render_template(
+            "avaliar_compra.html",
+            pedido=pedido,
+            vendedores=vendedores,
+            csrf_token=token_compra()
+        )
     finally:
         conexao.close()
 
 
 @app.route("/solicitacoes-compra/<int:id_solicitacao>/status", methods=["POST"])
 def atualizar_solicitacao_compra(id_solicitacao):
-    if session.get("usuario_perfil") not in {"Superuser", "Administrador"}:
+    if not possui_perfil("Superuser", "Administrador", "Vendedor"):
         abort(403)
     verificar_token_compra()
     novo = request.form.get("status", "")
-    if novo not in {"Em análise", "Informações solicitadas", "Aprovada", "Recusada", "Cancelada"}:
+    if novo not in {"Em atendimento", "Em análise", "Informações solicitadas", "Aprovada", "Recusada", "Cancelada"}:
         abort(400)
     resposta = request.form.get("resposta_administracao", "").strip()[:1500]
     if novo in {"Informações solicitadas", "Recusada"} and not resposta:
         abort(400, description="Informe uma justificativa ou mensagem ao cliente.")
+
     conexao = conectar()
     try:
         with conexao.cursor() as cursor:
             atual = buscar_proposta(cursor, id_solicitacao, bloquear=True)
-            if not atual or atual[8] in {"Recusada", "Cancelada", "Concluída"}:
-                conexao.rollback()
-                abort(409, description="Pedido encerrado ou inexistente.")
+            if not atual or not pode_atender_pedido(atual):
+                conexao.rollback(); abort(404)
+            if atual[8] in {"Recusada", "Cancelada", "Concluída"}:
+                conexao.rollback(); abort(409, description="Pedido encerrado.")
             if atual[8] == "Aprovada" and novo != "Cancelada":
-                conexao.rollback()
-                abort(409, description="Proposta já aprovada. Conclua a venda ou cancele.")
+                conexao.rollback(); abort(409, description="Proposta já aprovada. Conclua a venda ou cancele.")
             if novo == "Aprovada":
-                # Verifica se o veículo foi vendido antes de aprovar.
                 cursor.execute("SELECT status FROM veiculos WHERE id_veiculo=%s FOR UPDATE", (atual[3],))
-                if cursor.fetchone()[0] != "Disponível":
-                    conexao.rollback()
-                    abort(409, description="Veículo já não está disponível.")
+                linha = cursor.fetchone()
+                if not linha or linha[0] != "Disponível":
+                    conexao.rollback(); abort(409, description="Veículo já não está disponível.")
                 cursor.execute("""
                     SELECT id_solicitacao FROM solicitacoes_compra
                     WHERE id_veiculo=%s AND id_solicitacao<>%s AND status='Aprovada'
                     LIMIT 1
                 """, (atual[3],id_solicitacao))
                 if cursor.fetchone():
-                    conexao.rollback()
-                    abort(409, description="Já existe proposta aprovada para esse veículo.")
+                    conexao.rollback(); abort(409, description="Já existe proposta aprovada para esse veículo.")
             cursor.execute("""
                 UPDATE solicitacoes_compra SET status=%s, resposta_administracao=%s,
                     atualizado_em=NOW(), avaliado_em=NOW()
@@ -2427,7 +2566,7 @@ def atualizar_solicitacao_compra(id_solicitacao):
 
 @app.route("/solicitacoes-compra/<int:id_solicitacao>/concluir", methods=["POST"])
 def concluir_compra(id_solicitacao):
-    if session.get("usuario_perfil") not in {"Superuser", "Administrador"}:
+    if not possui_perfil("Superuser", "Administrador", "Vendedor"):
         abort(403)
     verificar_token_compra()
     try:
@@ -2440,29 +2579,30 @@ def concluir_compra(id_solicitacao):
             raise ValueError("Selecione um vendedor válido.")
     except (ValueError,TypeError) as e:
         abort(400, description=str(e))
+
     conexao = conectar()
     try:
         with conexao.cursor() as cursor:
-            # Bloqueio do pedido + bloqueio do veículo asseguram atomicidade.
             pedido = buscar_proposta(cursor, id_solicitacao, bloquear=True)
-            if not pedido or pedido[8] != "Aprovada" or pedido[13] is not None:
-                conexao.rollback()
-                abort(409, description="A proposta precisa estar aprovada e não concluída.")
+            if not pedido or not pode_atender_pedido(pedido):
+                conexao.rollback(); abort(404)
+            if pedido[8] != "Aprovada" or pedido[13] is not None:
+                conexao.rollback(); abort(409, description="A proposta precisa estar aprovada e não concluída.")
             cursor.execute("SELECT status FROM veiculos WHERE id_veiculo=%s FOR UPDATE", (pedido[3],))
             veiculo = cursor.fetchone()
             if not veiculo or veiculo[0] != "Disponível":
-                conexao.rollback()
-                abort(409, description="Veículo indisponível. Nenhuma venda foi registrada.")
+                conexao.rollback(); abort(409, description="Veículo indisponível. Nenhuma venda foi registrada.")
             cursor.execute("SELECT 1 FROM vendedores WHERE id_vendedor=%s", (id_vendedor,))
             if not cursor.fetchone():
-                conexao.rollback()
-                abort(400, description="Vendedor não encontrado.")
+                conexao.rollback(); abort(400, description="Vendedor não encontrado.")
             cursor.execute("""
                 INSERT INTO vendas (id_cliente,id_vendedor,id_veiculo,data_venda,
                                     valor_venda,forma_pagamento,observacoes)
                 VALUES (%s,%s,%s,CURRENT_DATE,%s,%s,%s) RETURNING id_venda
-            """, (pedido[2], id_vendedor, pedido[3], valor, forma,
-                   f"Venda do protocolo {numero_protocolo(id_solicitacao)}"))
+            """, (
+                pedido[2], id_vendedor, pedido[3], valor, forma,
+                f"Venda do protocolo {numero_protocolo(id_solicitacao)}"
+            ))
             id_venda = cursor.fetchone()[0]
             cursor.execute("UPDATE veiculos SET status='Vendido' WHERE id_veiculo=%s", (pedido[3],))
             cursor.execute("""
@@ -2474,13 +2614,11 @@ def concluir_compra(id_solicitacao):
                 UPDATE solicitacoes_compra SET status='Recusada', atualizado_em=NOW(),
                     resposta_administracao='Veículo vendido em outra proposta.'
                 WHERE id_veiculo=%s AND id_solicitacao<>%s
-                AND status IN ('Pendente','Em atendimento','Em análise',
-                               'Informações solicitadas','Aprovada')
+                AND status IN ('Pendente','Em atendimento','Em análise','Informações solicitadas','Aprovada')
             """, (pedido[3],id_solicitacao))
         conexao.commit()
     except Exception:
-        conexao.rollback()
-        raise
+        conexao.rollback(); raise
     finally:
         conexao.close()
     return redirect(url_for("detalhe_solicitacao_compra", id_solicitacao=id_solicitacao))
@@ -2496,13 +2634,14 @@ from usuarios import criar_usuarios_blueprint
 app.register_blueprint(criar_auth_blueprint(conectar))
 app.register_blueprint(criar_usuarios_blueprint(conectar))
 
+from experiencias import criar_experiencias_blueprint
+app.register_blueprint(criar_experiencias_blueprint(conectar))
+
 
 @app.before_request
 def verificar_acesso():
-    """Protege as rotas existentes (inclusive chamadas por URL direta)."""
     endpoint = request.endpoint or ""
 
-    # Arquivos estáticos e páginas de entrada pública.
     if endpoint in {"static", "auth.login", "auth.cadastro"}:
         return None
 
@@ -2511,34 +2650,39 @@ def verificar_acesso():
             return redirect(url_for("auth.login"))
         return redirect(url_for("auth.login", next=request.path))
 
-    perfil = session.get("usuario_perfil")
-    if perfil not in {"Superuser", "Administrador", "Vendedor", "Cliente"}:
+    perfis = perfis_sessao()
+    if not perfis.intersection({"Superuser", "Administrador", "Vendedor", "Cliente"}):
         session.clear()
         return redirect(url_for("auth.login"))
 
     if endpoint == "auth.logout":
         return None
 
-    # Somente o Superuser pode consultar, criar, editar e excluir usuários.
     if endpoint.startswith("usuarios."):
-        if perfil != "Superuser":
+        if "Superuser" not in perfis:
             abort(403)
         return None
 
-    # O Cliente só acessa o catálogo e os detalhes dos veículos.
-    if perfil == "Cliente":
-        if endpoint not in {"index", "visualizar_veiculo", "comprar_veiculo", "minhas_compras", "detalhe_minha_compra", "cancelar_minha_compra"}:
+    # Cliente é um perfil exclusivo no editor. Mantemos uma regra de proteção
+    # adicional caso haja um registro legado misturado.
+    if "Cliente" in perfis and not perfis.intersection({"Superuser","Administrador","Vendedor"}):
+        permitidas = {
+            "index", "visualizar_veiculo", "comprar_veiculo", "minhas_solicitacoes_compra",
+            "detalhe_minha_compra", "cancelar_minha_compra",
+            "experiencias.solicitar_teste", "experiencias.meus_testes",
+            "experiencias.aceitar_diaria", "experiencias.leiloes", "experiencias.dar_lance",
+            "cliente_portal.minha_conta", "cliente_portal.minhas_compras",
+            "cliente_portal.comprar_veiculo", "cliente_portal.compra_sucesso"
+        }
+        if endpoint not in permitidas:
             abort(403)
         return None
 
-    # O Vendedor pode operar cadastros e vendas, mas não excluir registros.
-    if perfil == "Vendedor":
+    if "Vendedor" in perfis and not perfis.intersection({"Administrador","Superuser"}):
         if endpoint.startswith("excluir_") or endpoint in {"excluir_venda"}:
             abort(403)
-        return None
 
-    # Administradores não podem excluir clientes.
-    if perfil == "Administrador" and endpoint == "excluir_cliente":
+    if "Administrador" in perfis and "Superuser" not in perfis and endpoint == "excluir_cliente":
         abort(403)
 
     return None

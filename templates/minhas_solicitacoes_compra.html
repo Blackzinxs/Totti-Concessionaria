@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Minhas Solicitações de Compra - Totti{% endblock %}
+{% block styles %}
+<style>
+.head{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:20px}.muted{color:#64748b}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pedido{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:20px;box-shadow:0 4px 14px rgba(15,23,42,.05)}.pedido h3{margin:7px 0}.status{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;padding:6px 10px;font-size:11px;font-weight:900}.info{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.info div{background:#f8fafc;border-radius:9px;padding:10px}.info small{display:block;color:#94a3b8;font-weight:800;margin-bottom:3px}.btn{display:inline-block;margin-top:14px;padding:10px 14px;border-radius:8px;background:#111827;color:#fff;text-decoration:none;font-weight:800}@media(max-width:950px){.grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:620px){.grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="container">
+<div class="head"><div><h2 style="margin:0">Minhas Solicitações de Compra</h2><p class="muted">Acompanhe suas propostas e o retorno da equipe Totti.</p></div><a class="btn" href="/">Ver veículos</a></div>
+<div class="grid">
+{% for p in pedidos %}
+<div class="pedido">
+  <span class="status">{{ p[6] }}</span>
+  <h3>{{ p[2] }} {{ p[3] }} · {{ p[4] }}</h3>
+  <div class="info">
+    <div><small>Protocolo</small>{{ numero_protocolo(p[0]) }}</div>
+    <div><small>Solicitada em</small>{{ p[1].strftime('%d/%m/%Y %H:%M') if p[1] else '-' }}</div>
+    <div><small>Valor proposto</small>{% if p[5] %}R$ {{ '{:,.2f}'.format(p[5]).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% else %}-{% endif %}</div>
+    <div><small>Responsável Totti</small>{{ p[8] or 'Aguardando atribuição' }}</div>
+  </div>
+  {% if p[6] == 'Concluída' %}<p class="muted"><strong>Compra concluída.</strong> Consulte o veículo em Minhas Compras.</p>{% endif %}
+  <a class="btn" href="{{ url_for('detalhe_minha_compra', id_solicitacao=p[0]) }}">Ver solicitação</a>
+</div>
+{% else %}
+<div class="pedido" style="grid-column:1/-1;text-align:center"><h3>Nenhuma solicitação enviada</h3><p class="muted">Quando você enviar uma proposta por um veículo, ela aparecerá aqui.</p></div>
+{% endfor %}
+</div></div>
+{% endblock %}

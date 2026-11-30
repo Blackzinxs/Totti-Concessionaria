@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Minha solicitação - Totti{% endblock %}
+{% block content %}
+<div class="container" style="max-width:900px">
+<div class="card">
+<h2>{{ numero_protocolo(pedido[0]) }}</h2>
+<p><strong>{{ pedido[17] }} {{ pedido[18] }}</strong> · {{ pedido[19] }} · {{ pedido[20] }}</p>
+<p>Status: <strong>{{ pedido[8] }}</strong></p>
+<p>Proposta: <strong>R$ {{ '{:,.2f}'.format(pedido[9]).replace(',', 'X').replace('.', ',').replace('X', '.') }}</strong></p>
+<p>Pagamento: {{ pedido[5] }}{% if pedido[10] %} · Entrada R$ {{ pedido[10] }}{% endif %}{% if pedido[11] %} · {{ pedido[11] }} parcelas{% endif %}</p>
+<p>Responsável Totti: <strong>{{ pedido[23] or 'Aguardando atribuição' }}</strong></p>
+{% if pedido[12] %}<div style="background:#f8fafc;padding:14px;border-radius:10px"><strong>Retorno da equipe:</strong><br>{{ pedido[12] }}</div>{% endif %}
+{% if pedido[8] in ['Pendente','Em atendimento','Em análise','Informações solicitadas'] %}
+<form method="post" action="{{ url_for('cancelar_minha_compra', id_solicitacao=pedido[0]) }}" style="margin-top:18px"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Cancelar solicitação</button></form>
+{% endif %}
+</div></div>
+{% endblock %}

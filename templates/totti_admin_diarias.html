@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Diárias de Teste - Totti{% endblock %}
+{% block styles %}
+<style>
+.head{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:22px}.muted{color:#6b7280}.table-wrap{overflow:auto;background:white;border:1px solid #e5e7eb;border-radius:14px}.tbl{width:100%;border-collapse:collapse;min-width:800px}.tbl th,.tbl td{padding:13px 15px;border-bottom:1px solid #eef2f7;text-align:left}.tbl th{font-size:11px;text-transform:uppercase;color:#64748b;background:#f8fafc}.form-inline{display:flex;gap:8px;align-items:center}.form-inline input[type=number]{width:125px;padding:9px;border:1px solid #d1d5db;border-radius:7px}.btn{border:0;background:#111827;color:#fff;border-radius:7px;padding:9px 12px;font-weight:800;cursor:pointer}.back{color:#111827;text-decoration:none;font-weight:800}
+</style>
+{% endblock %}
+{% block content %}
+<div class="container"><div class="head"><div><h2 style="margin:0">Diárias do Teste Estendido</h2><p class="muted">Cada veículo pode ter sua própria diária e pode ser habilitado ou desabilitado para o benefício.</p></div><a class="back" href="{{ url_for('experiencias.admin_testes') }}">← Testes</a></div>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Veículo</th><th>Ano</th><th>Placa</th><th>Diária atual</th><th>Disponível para teste</th><th>Salvar</th></tr></thead><tbody>
+{% for v in linhas %}<tr><td><strong>{{ v[1] }} {{ v[2] }}</strong></td><td>{{ v[3] or '-' }}</td><td>{{ v[4] or '-' }}</td><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="id_veiculo" value="{{ v[0] }}"><td><input type="number" step="0.01" min="0.01" name="valor_diaria" value="{{ v[5] or '' }}" required></td><td><label><input type="checkbox" name="habilitado" value="sim" {% if v[6] %}checked{% endif %}> Habilitado</label></td><td><button class="btn">Salvar</button></td></form></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

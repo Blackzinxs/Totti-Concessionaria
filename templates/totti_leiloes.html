@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Leilão Mensal - Totti{% endblock %}
+
+{% block styles %}
+<style>
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+.muted{color:#6b7280}.btn{display:inline-block;text-decoration:none;border:0;border-radius:8px;padding:10px 14px;font-weight:800;cursor:pointer}
+.dark{background:#111827;color:#fff}.red{background:#dc2626;color:#fff}
+.alerta{padding:13px 15px;border-radius:10px;margin-bottom:16px;font-weight:700}
+.alerta.erro{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
+.alerta.ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card-l{background:#fff;border:1px solid #e5e7eb;border-radius:15px;overflow:hidden;box-shadow:0 5px 16px rgba(15,23,42,.05)}
+.foto{height:185px;background:#f8fafc}.foto img{width:100%;height:100%;object-fit:cover}.foto.sem img{object-fit:contain;padding:28px}
+.body{padding:19px}.badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#eef2f7;font-size:11px;font-weight:800}
+.lance{font-size:25px;font-weight:900;margin:8px 0}.info{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.info div{background:#f8fafc;padding:9px;border-radius:8px}.info small{display:block;color:#94a3b8;font-weight:700}
+.minimo{font-size:12px;color:#475569;font-weight:800;margin:8px 0}
+.form-lance{display:flex;gap:8px}.form-lance input{flex:1;min-width:0;border:1px solid #d1d5db;border-radius:8px;padding:10px}
+@media(max-width:950px){.grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:620px){.grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="head">
+        <div>
+            <h2 style="margin:0">Leilão Mensal</h2>
+            <p class="muted">Acompanhe o veículo selecionado pela Totti e os lances registrados.</p>
+        </div>
+        {% if admin %}
+            <a class="btn dark" href="{{ url_for('experiencias.novo_leilao') }}">+ Criar leilão</a>
+        {% endif %}
+    </div>
+
+    {% if request.args.get('erro') %}
+        <div class="alerta erro">{{ request.args.get('erro') }}</div>
+    {% endif %}
+
+    {% if request.args.get('sucesso') %}
+        <div class="alerta ok">{{ request.args.get('sucesso') }}</div>
+    {% endif %}
+
+    <div class="grid">
+        {% for l in linhas %}
+        <article class="card-l">
+            <div class="foto {% if not l[12] %}sem{% endif %}">
+                {% if l[12] %}
+                    <img src="{{ url_for('static', filename='veiculos/' ~ l[12]) }}" alt="{{ l[2] }} {{ l[3] }}">
+                {% else %}
+                    <img src="{{ url_for('static', filename='images/logo_totti.png') }}" alt="Totti">
+                {% endif %}
+            </div>
+
+            <div class="body">
+                <span class="badge">{{ l[14] }}</span>
+                <h3>{{ l[2] }} {{ l[3] }} · {{ l[11] or '-' }}</h3>
+                <div class="muted">Placa {{ l[10] or '-' }}</div>
+
+                <div class="lance">
+                    {% if l[9] and l[9] > 0 %}
+                        R$ {{ "{:,.2f}".format(l[9]).replace(",","X").replace(".",",").replace("X",".") }}
+                    {% else %}
+                        Sem lances
+                    {% endif %}
+                </div>
+
+                <div class="info">
+                    <div>
+                        <small>Lance inicial</small>
+                        R$ {{ "{:,.2f}".format(l[6]).replace(",","X").replace(".",",").replace("X",".") }}
+                    </div>
+                    <div>
+                        <small>Incremento</small>
+                        R$ {{ "{:,.2f}".format(l[7]).replace(",","X").replace(".",",").replace("X",".") }}
+                    </div>
+                    <div><small>Início</small>{{ l[4] }}</div>
+                    <div><small>Fim</small>{{ l[5] }}</div>
+                    <div><small>Lances</small>{{ l[13] }}</div>
+                </div>
+
+                {% if session.get('usuario_perfil') == 'Cliente' and l[15] %}
+                    <div class="minimo">
+                        Próximo lance mínimo:
+                        R$ {{ "{:,.2f}".format(l[16]).replace(",","X").replace(".",",").replace("X",".") }}
+                    </div>
+                    <form class="form-lance" method="post" action="{{ url_for('experiencias.dar_lance', id_leilao=l[0]) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input
+                            type="number"
+                            name="valor"
+                            step="0.01"
+                            min="{{ '{:.2f}'.format(l[16]) }}"
+                            value="{{ '{:.2f}'.format(l[16]) }}"
+                            required
+                        >
+                        <button class="btn dark">Dar lance</button>
+                    </form>
+                {% elif session.get('usuario_perfil') == 'Cliente' and l[14] == 'Programado' %}
+                    <div class="muted"><strong>O leilão ainda não começou.</strong></div>
+                {% elif session.get('usuario_perfil') == 'Cliente' and l[14] == 'Aguardando encerramento' %}
+                    <div class="muted"><strong>O período de lances foi encerrado.</strong></div>
+                {% endif %}
+
+                {% if admin %}
+                    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+                        {% if l[14] == 'Aguardando encerramento' %}
+                            <form method="post" action="{{ url_for('experiencias.encerrar_leilao', id_leilao=l[0]) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <button class="btn dark">Encerrar e apurar vencedor</button>
+                            </form>
+                        {% endif %}
+                        {% if l[14] in ['Aberto','Programado'] %}
+                            <form method="post" action="{{ url_for('experiencias.cancelar_leilao', id_leilao=l[0]) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <button class="btn red">Cancelar</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </div>
+        </article>
+        {% else %}
+        <div class="card-l" style="grid-column:1/-1;padding:25px;text-align:center">
+            <h3>Nenhum leilão cadastrado</h3>
+            <p class="muted">Quando a Totti selecionar o veículo do mês, ele aparecerá aqui.</p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

@@ -540,7 +540,7 @@
                 </span>
 
 
-                {% if session.get("usuario_perfil") == "Superuser" %}
+                {% if "Superuser" in _perfis %}
 
 
                 <span class="usuario-perfil superuser">
@@ -555,7 +555,7 @@
 
                 <span class="usuario-perfil">
 
-                    {{ session.get("usuario_perfil") }}
+                    {{ (session.get("usuario_perfis") or [session.get("usuario_perfil")]) | join(" + ") }}
 
                 </span>
 
@@ -600,7 +600,8 @@
     <div class="menu-conteudo">
 
 
-        {% if session.get("usuario_perfil") == "Cliente" %}
+        {% set _perfis = session.get("usuario_perfis") or [session.get("usuario_perfil")] %}
+        {% if "Cliente" in _perfis and "Administrador" not in _perfis and "Vendedor" not in _perfis and "Superuser" not in _perfis %}
 
 
         <a href="/">
@@ -613,8 +614,23 @@
         </a>
 
 
+        <a href="/minhas-solicitacoes-compra">
+            Solicitações de Compra
+        </a>
+
+
         <a href="/minhas-compras">
             Minhas Compras
+        </a>
+
+
+        <a href="/meus-testes">
+            Meus Testes
+        </a>
+
+
+        <a href="/leiloes">
+            Leilão
         </a>
 
 
@@ -631,8 +647,7 @@
         </a>
 
 
-        {% if session.get("usuario_perfil")
-              in ["Administrador", "Superuser"] %}
+        {% if "Administrador" in _perfis or "Superuser" in _perfis %}
 
 
         <a href="/vendedores">
@@ -647,9 +662,19 @@
             Vendas
         </a>
 
+        {% if "Vendedor" in _perfis or "Administrador" in _perfis or "Superuser" in _perfis %}
+        <a href="/solicitacoes-compra">
+            Solicitações de Compra
+        </a>
+        {% endif %}
 
-        {% if session.get("usuario_perfil")
-              in ["Administrador", "Superuser"] %}
+
+        <a href="/leiloes">
+            Leilão
+        </a>
+
+
+        {% if "Administrador" in _perfis or "Superuser" in _perfis %}
 
 
         <a href="/manutencoes">
@@ -665,7 +690,16 @@
         {% endif %}
 
 
-        {% if session.get("usuario_perfil") == "Superuser" %}
+        {% if "Vendedor" in _perfis or "Administrador" in _perfis or "Superuser" in _perfis %}
+
+
+        <a href="/admin/testes">
+            Testes Estendidos
+        </a>
+
+
+        {% endif %}
+{% if "Superuser" in _perfis %}
 
 
         <a href="/usuarios">

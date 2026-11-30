@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Testes Estendidos - Atendimento{% endblock %}
+{% block styles %}
+<style>
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}.btn{display:inline-block;text-decoration:none;border:0;border-radius:8px;padding:10px 13px;font-weight:800;cursor:pointer}.dark{background:#111827;color:white}.green{background:#16a34a;color:#fff}.red{background:#dc2626;color:#fff}.orange{background:#f59e0b;color:#fff}.card-test{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:0 4px 14px rgba(15,23,42,.04)}.linha{display:grid;grid-template-columns:1.35fr 1.1fr .9fr .9fr;gap:14px}.muted{color:#6b7280}.status{display:inline-block;background:#eef2f7;border-radius:999px;padding:6px 10px;font-size:11px;font-weight:800}.responsavel{margin-top:8px;font-size:12px;color:#1e3a8a}.acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.campo{margin-top:10px}.campo textarea{width:100%;min-height:72px;border:1px solid #d1d5db;border-radius:8px;padding:10px}.danos{background:#fff7ed;border:1px solid #fed7aa;padding:10px;border-radius:8px;margin-top:10px}@media(max-width:850px){.linha{grid-template-columns:1fr 1fr}}@media(max-width:560px){.linha{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="container">
+<div class="head"><div><h2 style="margin:0">Testes Estendidos</h2><p class="muted">{% if perfil == 'Vendedor' %}Solicitações atribuídas a você.{% else %}Acompanhe todas as solicitações e responsáveis.{% endif %}</p></div></div>
+{% for t in linhas %}
+<div class="card-test">
+  <div class="linha">
+    <div><span class="status">{{ t[9] }}</span><h3 style="margin:8px 0 4px">{{ t[3] }} {{ t[4] }}</h3><div class="muted">{{ t[2] }} · Placa {{ t[5] or '-' }}</div><div class="responsavel"><strong>Responsável:</strong> {% if t[16] %}{{ t[16] }} · {{ t[17] }}{% else %}Não atribuído{% endif %}</div></div>
+    <div><strong>Início</strong><div class="muted">{% if t[6] %}{{ t[6].strftime('%d/%m/%Y') }}{% else %}-{% endif %}</div><strong>Término</strong><div class="muted">{% if t[7] %}{{ t[7].strftime('%d/%m/%Y') }}{% else %}-{% endif %}</div><strong>Período</strong><div class="muted">{{ t[8] }} dia(s)</div></div>
+    <div><strong>Diária</strong><div class="muted">{% if t[10] %}R$ {{ "{:,.2f}".format(t[10]).replace(",","X").replace(".",",").replace("X",".") }}{% else %}-{% endif %}</div><strong>Taxa final</strong><div class="muted">{% if t[13] is not none %}R$ {{ "{:,.2f}".format(t[13]).replace(",","X").replace(".",",").replace("X",".") }}{% else %}-{% endif %}</div></div>
+    <div><strong>Saída</strong><div class="muted">{{ t[11] or '-' }}</div><strong>Devolução</strong><div class="muted">{{ t[12] or '-' }}</div></div>
+  </div>
+  {% if t[15] %}<div class="danos"><strong>Danos relatados:</strong> {{ t[15] }}</div>{% endif %}
+  <div class="acoes">
+    {% if t[9] == 'Solicitado' %}
+      <form method="post" action="{{ url_for('experiencias.admin_acao_teste', id_teste=t[0]) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="acao" value="aprovar"><button class="btn green">Aprovar</button></form>
+      <form method="post" action="{{ url_for('experiencias.admin_acao_teste', id_teste=t[0]) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="acao" value="recusar"><button class="btn red">Recusar</button></form>
+    {% elif t[9] == 'Aprovado' %}
+      <form method="post" action="{{ url_for('experiencias.admin_acao_teste', id_teste=t[0]) }}" style="flex:1;min-width:260px"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="acao" value="saida"><div class="campo"><textarea name="vistoria" required placeholder="Vistoria de saída: estado, km, combustível, avarias existentes..."></textarea></div><button class="btn orange">Registrar retirada</button></form>
+    {% elif t[9] == 'Em uso' %}
+      <form method="post" action="{{ url_for('experiencias.admin_acao_teste', id_teste=t[0]) }}" style="flex:1;min-width:260px"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="acao" value="devolucao"><div class="campo"><textarea name="vistoria" required placeholder="Vistoria de retorno..."></textarea></div><div class="campo"><textarea name="danos" placeholder="Danos encontrados, se houver..."></textarea></div><button class="btn orange">Registrar devolução</button></form>
+    {% elif t[9] == 'Devolvido' %}
+      <form method="post" action="{{ url_for('experiencias.admin_acao_teste', id_teste=t[0]) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="acao" value="encerrar"><button class="btn dark">Encerrar e calcular taxa</button></form>
+    {% endif %}
+  </div>
+</div>
+{% else %}<div class="card-test"><p class="muted">Nenhuma solicitação atribuída/encontrada.</p></div>{% endfor %}
+</div>
+{% endblock %}
